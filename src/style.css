@@ -1,0 +1,108 @@
+window.booth { background: #000; border-radius: 10px; font-family: "SF Pro Text", Inter, sans-serif; font-size: 13px; }
+.booth-bar { min-height: 30px; padding: 0 10px; color: #ddd; font-weight: 600; background: linear-gradient(#3c3c3e, #2e2e30); border-bottom: 1px solid #000; }
+.booth-bar menubutton button { min-height: 0; padding: 0 8px; margin: 3px 0; font-weight: 400; }
+button.light { min-width: 12px; min-height: 12px; padding: 0; border-radius: 6px; border: 1px solid rgba(0,0,0,.2); box-shadow: none; }
+button.close { background: #ff5f57; }
+button.minimize { background: #febc2e; }
+button.zoom { background: #28c840; }
+window:backdrop button.light { background: #555; }
+.stage { background: #000; }
+.message { color: #bbb; padding: 24px; }
+.filmstrip { background: rgba(0,0,0,.42); }
+button.tile.pending picture { opacity: .4; }
+.toolbar { min-height: 60px; padding: 0 16px; background: linear-gradient(#3a3a3c, #28282a); border-top: 1px solid #505052; }
+/* glossy pills: 4px caps sit in a clear side border and the fill stretches between them (images from ui.rs) */
+button.mode, button.effects { min-height: 27px; min-width: 22px; padding: 0 10px; color: #f2f2f2; border: 0 solid transparent; border-radius: 0; background-color: transparent; background-image: none; background-repeat: no-repeat; box-shadow: none; }
+button.mode { background-size: 100% 100%; background-position: left top; background-origin: padding-box; background-clip: padding-box; }
+button.mode:first-child { border-left-width: 4px; padding-left: 6px; background-size: 4px 100%, 100% 100%; background-origin: border-box, padding-box; background-clip: border-box, padding-box; }
+button.mode:last-child { border-right-width: 4px; padding-right: 6px; background-size: 100% 100%, 4px 100%; background-position: left top, right top; background-origin: padding-box, border-box; background-clip: padding-box, border-box; }
+button.mode:not(:first-child) { box-shadow: inset 1px 0 #303032; }
+button.effects { border-width: 0 4px; padding: 0 14px; background-size: 4px 100%, 100% 100%, 4px 100%; background-position: left top, left top, right top; background-origin: border-box, padding-box, border-box; background-clip: border-box, padding-box, border-box; }
+button.mode:hover, button.effects:hover { filter: brightness(1.1); }
+button.mode:checked:hover, button.effects:checked:hover { filter: none; }
+button.effects:active { filter: brightness(.8); }
+window.light button.mode, window.light button.effects { color: #2c2c2e; }
+window.light button.mode:not(:first-child) { box-shadow: inset 1px 0 #a6a6a6; }
+window.light button.mode:hover, window.light button.effects:hover { filter: brightness(.95); }
+window.light button.mode:checked:hover, window.light button.effects:checked:hover { filter: none; }
+/* the capture button is the artwork itself */
+button.shutter { min-width: 51px; min-height: 51px; padding: 0; border: 0; border-radius: 9999px; background: none; box-shadow: none; }
+button.shutter:hover { filter: brightness(1.08); }
+button.shutter:active { filter: brightness(.82); }
+.browser { background: #000; padding: 4px; }
+button.tile { padding: 0; border: 3px solid transparent; border-radius: 2px; background: #111; box-shadow: none; }
+button.tile.selected { border-color: #fff; }
+.effect-name { color: #fff; margin-bottom: 4px; padding: 1px 8px; border-radius: 8px; background: rgba(0,0,0,.55); font-size: 12px; }
+button.arrow { background: none; border: none; box-shadow: none; color: #ccc; min-height: 22px; }
+window.booth > .titlebar { padding: 0; min-height: 0; border: none; box-shadow: none; background: #2e2e30; }
+
+/* spacing and flat dark colours */
+.booth-bar { min-height: 28px; padding: 0 8px; background: #2d2d2f; }
+button.light { min-width: 10px; min-height: 10px; }
+.toolbar { min-height: 56px; padding: 0 12px; background: #2d2d2f; border-top-color: #111; color: #f2f2f2; }
+.browser { padding: 2px; }
+button.tile { border-width: 2px; }
+.filmstrip { padding: 6px 8px; }
+button.shot { padding: 0; border: 2px solid #fff; border-radius: 3px; background: #000; }
+button.shot.movie { border-color: #ff453a; }
+.countdown { color: #fff; font-size: 34px; font-weight: 700; padding: 0 18px; border-radius: 22px; background: rgba(0,0,0,.6); }
+.flash { background: #fff; }
+.review { background: #000; }
+button.action { background: #636366; color: #fff; border: none; box-shadow: none; }
+
+/* light */
+window.light.booth > .titlebar, window.light .booth-bar, window.light .toolbar { background: #ececec; color: #262626; border-color: #d1d1d1; }
+window.light button.arrow { color: #3a3a3c; }
+
+/* tight effects grid, plain names, page dots */
+.browser { padding: 0; background: #1c1c1e; }
+button.tile { border: none; border-radius: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; }
+button.tile.selected { outline: 2px solid #fff; outline-offset: -2px; }
+.effect-name { color: #fff; background: none; font-size: 15px; font-weight: 500; margin-bottom: 5px; text-shadow: 0 1px 3px rgba(0,0,0,.9), 0 0 2px rgba(0,0,0,.85); }
+.dot { min-width: 11px; min-height: 11px; border-radius: 6px; background: #8e8e93; }
+.dot.on { background: #0a84ff; }
+
+/* countdown, recording, review */
+window.booth .toolbar.counting, window.light .toolbar.counting { background: #e8483f; border-color: #e8483f; }
+.count label { font-size: 30px; color: rgba(255,255,255,.4); }
+.count label.now { color: #fff; }
+button.round { min-width: 46px; min-height: 46px; padding: 0; border-radius: 24px; background: #fff; border: 1px solid #aaa; box-shadow: none; color: #3a3a3c; }
+.timer { font-size: 20px; font-feature-settings: "tnum"; color: #98989d; }
+.notice { color: #fff; padding: 6px 14px; border-radius: 12px; background: rgba(0,0,0,.7); }
+.review { background: #000; }
+.filmstrip { padding: 3px 8px; background: #3a3a3c; }
+window.light .filmstrip { background: #dfe0e2; }
+button.shot { border: 2px solid transparent; border-radius: 0; background: none; }
+.item.selected button.shot { border-color: #0a84ff; }
+.length { color: #fff; font-size: 10px; padding: 0 4px; margin: 2px; text-shadow: 0 0 3px #000; }
+button.remove { min-width: 22px; min-height: 22px; margin: 1px; padding: 0; border: 0; border-radius: 11px; background: #fff; color: #222; box-shadow: 0 0 0 1px #888; }
+.player { background: rgba(70,70,72,.85); color: #fff; border-radius: 10px; padding: 8px 12px; }
+button.transport { background: none; border: none; box-shadow: none; color: #fff; font-size: 17px; }
+.player scale trough highlight { background: #0a84ff; }
+
+.intensity { margin-bottom: 14px; padding: 4px 12px; border-radius: 16px; background: rgba(0,0,0,.55); }
+
+/* frosted glass: the blur and tint are drawn in frost.rs */
+.filmstrip, window.light .filmstrip, .player { background: none; }
+.intensity { margin-bottom: 82px; }
+
+/* Effects picker transition controls */
+button.dot { min-width: 11px; min-height: 11px; padding: 0; border: 0; border-radius: 50%; box-shadow: none; background: #8e8e93; }
+button.dot.on { background: #0a84ff; }
+button.dot:hover { background: #c7c7cc; }
+button.dot.on:hover { background: #409cff; }
+
+/* 4-Up cancellation, shown in the red bar */
+button.cancel-capture { min-height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.12); color: #fff; box-shadow: none; }
+button.cancel-capture:hover { background: rgba(255,255,255,.2); }
+
+/* About window */
+window.about { background: #2a2a2c; color: #f2f2f2; border-radius: 10px; }
+window.about > .titlebar { background: #2a2a2c; border: none; box-shadow: none; min-height: 0; padding: 0; }
+.about-bar { padding: 10px 10px 0; }
+.about-body { padding: 4px 28px 22px; }
+.about-name { font-size: 20px; font-weight: 700; margin-top: 6px; }
+.about-key { font-weight: 600; }
+.about-value { color: #b4b4b8; }
+window.about.light, window.about.light > .titlebar { background: #ececec; color: #262626; }
+window.about.light .about-value { color: #5c5c61; }
