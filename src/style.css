@@ -1,3 +1,8 @@
+/* Start the app's own controls from nothing, so desktop themes cannot reshape them.
+   Keep this first: later rules of equal weight build on it. */
+button.light, button.mode, button.effects, button.shutter, button.tile, button.arrow, button.shot,
+button.remove, button.transport, button.action, button.round, button.cancel-capture, button.dot,
+.booth-bar menubutton > button { all: unset; }
 window.booth { background: #000; border-radius: 10px; font-family: "SF Pro Text", Inter, sans-serif; font-size: 13px; }
 .booth-bar { min-height: 30px; padding: 0 10px; color: #ddd; font-weight: 600; background: linear-gradient(#3c3c3e, #2e2e30); border-bottom: 1px solid #000; }
 .booth-bar menubutton button { min-height: 0; padding: 0 8px; margin: 3px 0; font-weight: 400; }
@@ -10,7 +15,7 @@ window:backdrop button.light { background: #555; }
 .message { color: #bbb; padding: 24px; }
 .filmstrip { background: rgba(0,0,0,.42); }
 button.tile.pending picture { opacity: .4; }
-.toolbar { min-height: 60px; padding: 0 16px; background: linear-gradient(#3a3a3c, #28282a); border-top: 1px solid #505052; }
+.booth-tools { min-height: 60px; padding: 0 16px; background: linear-gradient(#3a3a3c, #28282a); border-top: 1px solid #505052; }
 /* glossy pills: 4px caps sit in a clear side border and the fill stretches between them (images from ui.rs) */
 button.mode, button.effects { min-height: 27px; min-width: 22px; padding: 0 10px; color: #f2f2f2; border: 0 solid transparent; border-radius: 0; background-color: transparent; background-image: none; background-repeat: no-repeat; box-shadow: none; }
 button.mode { background-size: 100% 100%; background-position: left top; background-origin: padding-box; background-clip: padding-box; }
@@ -39,7 +44,7 @@ window.booth > .titlebar { padding: 0; min-height: 0; border: none; box-shadow: 
 /* spacing and flat dark colours */
 .booth-bar { min-height: 28px; padding: 0 8px; background: #2d2d2f; }
 button.light { min-width: 10px; min-height: 10px; }
-.toolbar { min-height: 56px; padding: 0 12px; background: #2d2d2f; border-top-color: #111; color: #f2f2f2; }
+.booth-tools { min-height: 56px; padding: 0 12px; background: #2d2d2f; border-top-color: #111; color: #f2f2f2; }
 .browser { padding: 2px; }
 button.tile { border-width: 2px; }
 .filmstrip { padding: 6px 8px; }
@@ -51,7 +56,7 @@ button.shot.movie { border-color: #ff453a; }
 button.action { background: #636366; color: #fff; border: none; box-shadow: none; }
 
 /* light */
-window.light.booth > .titlebar, window.light .booth-bar, window.light .toolbar { background: #ececec; color: #262626; border-color: #d1d1d1; }
+window.light.booth > .titlebar, window.light .booth-bar, window.light .booth-tools { background: #ececec; color: #262626; border-color: #d1d1d1; }
 window.light button.arrow { color: #3a3a3c; }
 
 /* tight effects grid, plain names, page dots */
@@ -63,7 +68,7 @@ button.tile.selected { outline: 2px solid #fff; outline-offset: -2px; }
 .dot.on { background: #0a84ff; }
 
 /* countdown, recording, review */
-window.booth .toolbar.counting, window.light .toolbar.counting { background: #e8483f; border-color: #e8483f; }
+window.booth .booth-tools.counting, window.light .booth-tools.counting { background: #e8483f; border-color: #e8483f; }
 .count label { font-size: 30px; color: rgba(255,255,255,.4); }
 .count label.now { color: #fff; }
 button.round { min-width: 46px; min-height: 46px; padding: 0; border-radius: 24px; background: #fff; border: 1px solid #aaa; box-shadow: none; color: #3a3a3c; }
@@ -106,3 +111,11 @@ window.about > .titlebar { background: #2a2a2c; border: none; box-shadow: none; 
 .about-value { color: #b4b4b8; }
 window.about.light, window.about.light > .titlebar { background: #ececec; color: #262626; }
 window.about.light .about-value { color: #5c5c61; }
+
+/* controls that relied on the theme for some of their shape */
+.booth-bar menubutton > button { padding: 1px 8px; margin: 3px 0; border-radius: 6px; color: #ddd; background: rgba(255,255,255,.1); }
+.booth-bar menubutton > button:hover { background: rgba(255,255,255,.18); }
+window.light .booth-bar menubutton > button { color: #262626; background: rgba(0,0,0,.07); }
+button.action { padding: 4px 12px; border-radius: 6px; }
+button.arrow { padding: 0 8px; }
+button.transport { padding: 0 4px; }

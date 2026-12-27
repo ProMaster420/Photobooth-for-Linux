@@ -310,7 +310,7 @@ fn build(app: &gtk::Application) {
 
     // Toolbar
     let tools = gtk::CenterBox::new();
-    tools.add_css_class("toolbar");
+    tools.add_css_class("booth-tools");
     let modes = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     modes.set_valign(gtk::Align::Center);
     let mut first: Option<gtk::ToggleButton> = None;
@@ -435,7 +435,8 @@ fn main() -> glib::ExitCode {
         let css = gtk::CssProvider::new();
         css.load_from_string(&format!("{}\n{}", include_str!("style.css"), ui::pill_css()));
         let display = gdk::Display::default().expect("no display");
-        gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        // Above ~/.config/gtk-4.0/gtk.css: a desktop theme must not restyle the camera controls.
+        gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_USER + 1);
         if let Some(s) = gtk::Settings::default() { s.set_gtk_application_prefer_dark_theme(true); }
     });
     app.connect_activate(build);

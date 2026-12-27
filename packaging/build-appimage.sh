@@ -88,6 +88,9 @@ export PHOTOBOOTH_DATA="$APPDIR/usr/share/photobooth"
 export PATH="$APPDIR/usr/bin:$PATH"
 export PYTHONNOUSERSITE=1
 export PYTHONDONTWRITEBYTECODE=1
+# Read cursor theme, size and fonts from the desktop through its portal: the bundled GLib cannot load
+# the host's settings module, so without this the cursor falls back to a default one.
+export GDK_DEBUG="${GDK_DEBUG:+$GDK_DEBUG,}portals"
 unset PYTHONPATH PYTHONHOME
 EOF
 # AppRun only sources the hooks it knows about, so add ours.
