@@ -1,49 +1,57 @@
 #!/bin/sh
-# Installs Photobooth for Linux for the current user (no sudo needed).
-#   ./install.sh               use the AppImage next to this script, or download it
-#   ./install.sh FILE.AppImage install that file
-#   ./install.sh --uninstall   remove the app (your photos and videos are kept)
+# Builds and installs Photobooth for Linux for the current user (no sudo needed).
+#   ./install.sh               build from this folder and install
+#   ./install.sh --uninstall   remove the app (your photos and face data are kept)
 set -eu
-VERSION=0.1.0
 APPID=io.github.promaster420.Photobooth
-RELEASE=https://github.com/ProMaster420/photobooth-for-linux/releases/download/v$VERSION-beta
-NAME=Photobooth_for_Linux-$VERSION-x86_64.AppImage
+ROOT=$(cd "$(dirname "$0")" && pwd)
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}
-APP=$HOME/.local/bin/Photobooth-for-Linux.AppImage
+BIN=$HOME/.local/bin/photobooth
 ENTRY=$DATA/applications/$APPID.desktop
 ICON=$DATA/icons/hicolor/512x512/apps/$APPID.png
 
 if [ "${1:-}" = --uninstall ]; then
-    rm -f "$APP" "$ENTRY" "$ICON"
-    echo "Photobooth for Linux removed. Your pictures in Photo Booth/ were kept."
+    rm -f "$BIN" "$ENTRY" "$ICON" "$DATA/gstreamer-1.0/plugins/libgstgtk4.so"
+    echo "Photobooth for Linux removed. Your pictures and face tracking data were kept."
     exit 0
 fi
-[ "$(uname -m)" = x86_64 ] || { echo "Only x86_64 is supported." >&2; exit 1; }
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-source=${1:-$(cd "$(dirname "$0")" && pwd)/$NAME}
-if [ ! -f "$source" ]; then
-    [ -z "${1:-}" ] || { echo "No such file: $1" >&2; exit 1; }
-    echo "Downloading $NAME..."
-    curl -fL --retry 3 -o "$tmp/$NAME" "$RELEASE/$NAME"
-    curl -fL --retry 3 -o "$tmp/SHA256SUMS" "$RELEASE/SHA256SUMS"
-    (cd "$tmp" && sha256sum -c SHA256SUMS)
-    source=$tmp/$NAME
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "Cargo is not installed. Install Rust from https://rustup.rs and the build packages listed in README.md." >&2
+    exit 1
 fi
 
-mkdir -p "$(dirname "$APP")" "$(dirname "$ENTRY")" "$(dirname "$ICON")"
-cp "$source" "$APP.new"
-chmod +x "$APP.new"
-mv "$APP.new" "$APP"
-(cd "$tmp" && "$APP" --appimage-extract "usr/share/icons/hicolor/512x512/apps/$APPID.png" >/dev/null)
-cp "$tmp/squashfs-root/usr/share/icons/hicolor/512x512/apps/$APPID.png" "$ICON"
+echo "Building Photobooth for Linux..."
+(cd "$ROOT" && cargo build --release --locked)
+BINARY=$ROOT/target/release/photobooth
+[ -x "$BINARY" ] || { echo "Build did not make $BINARY." >&2; exit 1; }
+
+# Ubuntu 24.04 has no gstreamer1.0-gtk4 package. Build the plugin for this user when it is missing.
+if ! { command -v gst-inspect-1.0 >/dev/null 2>&1 && gst-inspect-1.0 gtk4paintablesink >/dev/null 2>&1; }; then
+    echo "GStreamer GTK4 sink not found. Building the gst-plugin-gtk4 plugin..."
+    sink_crate=$ROOT/build/tools/gtk4sink.crate
+    sink_src=$ROOT/build/sink
+    sink_target=$ROOT/build/sink/target
+    mkdir -p "$ROOT/build/tools"
+    [ -s "$sink_crate" ] || curl -fL --retry 3 -o "$sink_crate" \
+        https://static.crates.io/crates/gst-plugin-gtk4/gst-plugin-gtk4-0.13.7.crate
+    echo "a4cb890d0df1814d2f61ad7d5a4db8ec4fed0e2ac287af26d3c342be1dfae75b  $sink_crate" | sha256sum -c >/dev/null
+    rm -rf "$sink_src" && mkdir -p "$sink_src"
+    tar -xzf "$sink_crate" -C "$sink_src" --strip-components=1
+    (cd "$sink_src" && CARGO_TARGET_DIR="$sink_target" cargo build --release --quiet)
+    mkdir -p "$DATA/gstreamer-1.0/plugins"
+    install -m 644 "$sink_target/release/libgstgtk4.so" "$DATA/gstreamer-1.0/plugins/libgstgtk4.so"
+fi
+
+mkdir -p "$(dirname "$BIN")" "$(dirname "$ENTRY")" "$(dirname "$ICON")"
+install -m 755 "$BINARY" "$BIN"
+install -m 644 "$ROOT/docs/logo.png" "$ICON"
 cat > "$ENTRY" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Photobooth for Linux
 Comment=Take photos, 4-up strips and videos with effects
-Exec="$APP"
+Exec="$BIN"
 Icon=$APPID
 Categories=AudioVideo;Video;Photography;
 Terminal=false
@@ -51,6 +59,11 @@ StartupWMClass=$APPID
 EOF
 command -v update-desktop-database >/dev/null && update-desktop-database "$DATA/applications" 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qtf "$DATA/icons/hicolor" 2>/dev/null || true
-command -v fusermount3 >/dev/null || command -v fusermount >/dev/null \
-    || echo "Note: install FUSE (fuse3) so the AppImage can start."
-echo "Installed. Open \"Photobooth for Linux\" from your apps."
+case ":${PATH:-}:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) echo "Note: add $HOME/.local/bin to your PATH to run \"photobooth\" in a terminal." ;;
+esac
+if [ ! -x "$DATA/photobooth/venv/bin/python" ] || [ ! -f "$DATA/photobooth/face_landmarker.task" ]; then
+    echo "Face effects need one more step: sh \"$ROOT/setup-face-tracking.sh\""
+fi
+echo "Installed. Open \"Photobooth for Linux\" from your apps, or run: $BIN"
