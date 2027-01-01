@@ -21,8 +21,36 @@ pub fn name(kind: &str, ext: &str) -> Result<PathBuf, Error> {
     }
     Ok(path)
 }
-pub fn thumb(video: &Path) -> PathBuf {
-    folder().join(".thumbs").join(video.file_stem().unwrap_or_default()).with_extension("jpg")
+/// The thumbnail of a video; its duration is beside it with the extension "txt".
+pub fn thumb(video: &Path) -> PathBuf { thumb_in(&folder().join(".thumbs"), video) }
+// The whole file name is kept: names hold dots (14.05.33), so replacing an "extension" cuts off the seconds.
+fn thumb_in(thumbs: &Path, video: &Path) -> PathBuf {
+    let mut name = video.file_name().unwrap_or_default().to_os_string();
+    name.push(".jpg");
+    thumbs.join(name)
+}
+
+/// Up to 0.2.0 the seconds were cut off, so videos from the same minute shared one thumbnail
+/// and duration. Each shared file was last written by the newest of them: hand it to that one.
+pub fn adopt_old_thumbs(videos_oldest_first: &[PathBuf]) { adopt_in(&folder().join(".thumbs"), videos_oldest_first) }
+fn adopt_in(thumbs: &Path, videos_oldest_first: &[PathBuf]) {
+    for video in videos_oldest_first.iter().rev() {
+        let old = thumbs.join(video.file_stem().unwrap_or_default()).with_extension("jpg");
+        for kind in ["jpg", "txt"] {
+            let (from, to) = (old.with_extension(kind), thumb_in(thumbs, video).with_extension(kind));
+            if from.exists() && !to.exists() { let _ = std::fs::rename(from, to); }
+        }
+    }
+}
+
+/// Copies a picture or video to where the person chose. Saving a file over itself, also through
+/// a linked folder, does nothing: copying would first empty the file it is about to read.
+pub fn export(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    if let (Ok(a), Ok(b)) = (std::fs::metadata(from), std::fs::metadata(to)) {
+        if (a.dev(), a.ino()) == (b.dev(), b.ino()) { return Ok(()); }
+    }
+    std::fs::copy(from, to).map(drop)
 }
 pub fn frame(sample: &gst::Sample) -> Option<Pixbuf> {
     let s = sample.caps()?.structure(0)?;
@@ -176,8 +204,105 @@ impl Recorder {
     }
     pub fn stop(self) -> Result<PathBuf, Error> {
         self.pipeline.send_event(gst::event::Eos::new());
-        finish(&self.pipeline)?;
-        Ok(self.path)
+        match finish(&self.pipeline) {
+            Ok(()) => Ok(self.path),
+            Err(e) => Err(format!("{e}.{}", set_aside(&self.path)).into()),
+        }
+    }
+    /// What went wrong, if the running recording has reported an error such as a full disk.
+    pub fn error(&self) -> Option<String> {
+        let message = self.pipeline.bus()?.pop_filtered(&[gst::MessageType::Error])?;
+        let gst::MessageView::Error(e) = message.view() else { return None };
+        let error = e.error();
+        Some(if error.matches(gst::ResourceError::NoSpaceLeft) { "the disk is full".into() } else { error.message().trim_end_matches('.').into() })
+    }
+    /// Shuts down a recording that failed and returns what to tell the person about its file.
+    pub fn abandon(self) -> String {
+        let _ = self.pipeline.set_state(gst::State::Null);
+        set_aside(&self.path)
+    }
+}
+
+/// An unfinished video does not play, so it leaves the filmstrip. It is renamed, not deleted:
+/// part of it may be recoverable.
+fn set_aside(video: &Path) -> String {
+    for kind in ["jpg", "txt"] { let _ = std::fs::remove_file(thumb(video).with_extension(kind)); }
+    if std::fs::metadata(video).is_ok_and(|m| m.len() == 0) {
+        let _ = std::fs::remove_file(video);
+        return String::new();
+    }
+    let mut kept = video.as_os_str().to_os_string();
+    kept.push(".unfinished");
+    if std::fs::rename(video, kept).is_err() { return String::new(); }
+    " The partial file was kept, with “.unfinished” added to its name.".into()
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("photobooth-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn videos_from_the_same_minute_have_their_own_thumbnails() {
+        let thumbs = Path::new("/t");
+        let names = ["Movie on 2026-01-01 at 14.05.10.mp4", "Movie on 2026-01-01 at 14.05.33.mp4", "Movie on 2026-01-01 at 14.05.33.webm"];
+        let found: std::collections::HashSet<_> = names.iter().map(|n| thumb_in(thumbs, Path::new(n))).collect();
+        assert_eq!(found.len(), 3);
+        assert_eq!(thumb_in(thumbs, Path::new(names[0])).with_extension("txt"), Path::new("/t/Movie on 2026-01-01 at 14.05.10.mp4.txt"));
+    }
+
+    #[test]
+    fn a_shared_old_thumbnail_goes_to_the_newest_video() {
+        let dir = scratch("adopt");
+        let videos = [PathBuf::from("Movie on 2026-01-01 at 14.05.10.mp4"), PathBuf::from("Movie on 2026-01-01 at 14.05.33.mp4")];
+        std::fs::write(dir.join("Movie on 2026-01-01 at 14.05.jpg"), "picture").unwrap();
+        std::fs::write(dir.join("Movie on 2026-01-01 at 14.05.txt"), "7").unwrap();
+        adopt_in(&dir, &videos);
+        assert_eq!(std::fs::read_to_string(thumb_in(&dir, &videos[1])).unwrap(), "picture");
+        assert_eq!(std::fs::read_to_string(thumb_in(&dir, &videos[1]).with_extension("txt")).unwrap(), "7");
+        assert!(!thumb_in(&dir, &videos[0]).exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn exporting_a_file_onto_itself_keeps_it() {
+        let dir = scratch("export");
+        std::fs::create_dir(dir.join("real")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        let from = dir.join("real/a.jpg");
+        std::fs::write(&from, "photo").unwrap();
+        std::fs::hard_link(&from, dir.join("hard.jpg")).unwrap();
+        for to in [dir.join("link/a.jpg"), dir.join("hard.jpg"), from.clone()] {
+            export(&from, &to).unwrap();
+            assert_eq!(std::fs::read_to_string(&from).unwrap(), "photo");
+        }
+        export(&from, &dir.join("copy.jpg")).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("copy.jpg")).unwrap(), "photo");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_full_disk_is_reported_and_the_partial_file_set_aside() {
+        gst::init().unwrap();
+        let dir = scratch("full");
+        let path = dir.join("Movie.mp4");
+        std::fs::write(&path, "partial").unwrap();
+        // /dev/full refuses every write; `path` stands for the file the recording would have made
+        let pipeline = gst::parse::launch("videotestsrc ! jpegenc ! filesink location=/dev/full buffer-mode=unbuffered")
+            .unwrap().downcast::<gst::Pipeline>().unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let recorder = Recorder { pipeline, path: path.clone() };
+        let why = (0..500).find_map(|_| { std::thread::sleep(std::time::Duration::from_millis(10)); recorder.error() });
+        assert_eq!(why.as_deref(), Some("the disk is full"));
+        assert!(recorder.abandon().contains(".unfinished"));
+        assert!(!path.exists() && dir.join("Movie.mp4.unfinished").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 

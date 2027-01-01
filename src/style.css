@@ -80,7 +80,7 @@ window.light .filmstrip { background: #dfe0e2; }
 button.shot { border: 2px solid transparent; border-radius: 0; background: none; }
 .item.selected button.shot { border-color: #0a84ff; }
 .length { color: #fff; font-size: 10px; padding: 0 4px; margin: 2px; text-shadow: 0 0 3px #000; }
-button.remove { min-width: 22px; min-height: 22px; margin: 1px; padding: 0; border: 0; border-radius: 11px; background: #fff; color: #222; box-shadow: 0 0 0 1px #888; }
+button.remove { min-width: 22px; min-height: 22px; margin: 1px; padding: 0; border: 0; border-radius: 11px; background: transparent; box-shadow: none; }
 .player { background: rgba(70,70,72,.85); color: #fff; border-radius: 10px; padding: 8px 12px; }
 button.transport { background: none; border: none; box-shadow: none; color: #fff; font-size: 17px; }
 .player scale trough highlight { background: #0a84ff; }

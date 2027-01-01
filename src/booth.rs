@@ -240,8 +240,10 @@ impl Booth {
         let codec = media::codecs().get(self.w.codec.selected() as usize).copied().unwrap_or("h264");
         let started = (self.w.grab)().ok_or_else(|| "No camera frame to record".into()).and_then(|first| {
             let path = media::name("Movie", format)?;
-            media::save(&first, &media::thumb(&path))?;
+            let thumb = media::thumb(&path);
+            media::save(&first, &thumb)?;
             Recorder::start(path, format, codec, crate::settings::get("audio").as_deref() != Some("off"))
+                .inspect_err(|_| { let _ = std::fs::remove_file(&thumb); })
         });
         match started {
             Ok(r) => {
@@ -249,6 +251,8 @@ impl Booth {
                 self.set(Ui::Recording);
                 let begin = std::time::Instant::now();
                 while self.recorder.borrow().is_some() {
+                    let failed = self.recorder.borrow().as_ref().and_then(Recorder::error);
+                    if let Some(why) = failed { self.recording_failed(&why); break; }
                     let s = begin.elapsed().as_secs();
                     self.timer.set_text(&format!("{:02}:{}", s / 3600, clock(s % 3600)));
                     wait(200).await;
@@ -256,6 +260,12 @@ impl Booth {
             }
             Err(e) => { self.set(Ui::Live); self.say(&e.to_string()); }
         }
+    }
+    fn recording_failed(&self, why: &str) {
+        let Some(r) = self.recorder.take() else { return };
+        let kept = r.abandon();
+        self.set(Ui::Live);
+        self.say(&format!("Recording stopped: {why}.{kept}"));
     }
     fn stop(self: &Rc<Self>) {
         let Some(r) = self.recorder.take() else { return };
@@ -343,7 +353,7 @@ impl Booth {
             root.add_overlay(&gtk::Label::builder().label(format!("■◀  {}", clock(secs))).css_classes(["length"])
                 .valign(gtk::Align::End).halign(gtk::Align::Fill).can_target(false).build());
         }
-        let remove = gtk::Button::builder().child(&ui::glyph(ui::CLOSE)).css_classes(["remove"]).visible(false)
+        let remove = gtk::Button::builder().child(&ui::picture(ui::CLOSE)).css_classes(["remove"]).visible(false)
             .tooltip_text("Delete").halign(gtk::Align::Start).valign(gtk::Align::Start).build();
         root.add_overlay(&remove);
         // The delete badge appears under the pointer, and stays on the item being viewed.
@@ -398,7 +408,7 @@ impl Booth {
         let me = self.clone();
         dialog.save(Some(&self.w.win), gio::Cancellable::NONE, move |result| {
             if let Some(to) = result.ok().and_then(|f| f.path()) {
-                if to != path { if let Err(e) = std::fs::copy(&path, to) { me.say(&e.to_string()); } }
+                if let Err(e) = media::export(&path, &to) { me.say(&e.to_string()); }
             }
         });
     }
@@ -477,6 +487,7 @@ pub fn attach(w: Widgets) {
         .filter(|e| is_video(&e.path()) || e.path().extension().is_some_and(|x| x == "jpg"))
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
     saved.sort();
+    media::adopt_old_thumbs(&saved.iter().map(|(_, p)| p.clone()).filter(|p| is_video(p)).collect::<Vec<_>>());
     for (_, p) in &saved { me.add(p, false); }
     me.set(Ui::Live);
 

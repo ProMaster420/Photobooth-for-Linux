@@ -9,7 +9,7 @@ Every way needs Rust and the system packages listed under [Build packages](#buil
 
 ### 1. Install script (adds the app to your menu)
 
-Install the build packages, then run this in the project folder:
+Install the [build packages](#build-packages), then run this in the project folder:
 
 ```sh
 sh install.sh
@@ -17,7 +17,11 @@ sh install.sh
 
 The script builds the app with Cargo and installs it for your user only (no sudo):
 the command `~/.local/bin/photobooth`, a menu entry and an icon.
-Remove it with `sh install.sh --uninstall`.
+It also sets up [face tracking](#face-tracking), so face effects work as soon as you open the app.
+The first time, this needs an internet connection and about 600 MB of disk space.
+
+Remove the app with `sh install.sh --uninstall`. Your pictures and the face tracking files in
+`~/.local/share/photobooth` are kept.
 
 ### 2. Cargo install
 
@@ -49,18 +53,18 @@ Ubuntu 24.04 does not have that package; `sh install.sh` builds it for you.
 ### Build packages
 
 You need Rust (stable), GTK 4 (4.12 or newer) and GStreamer with the GTK 4 sink,
-PipeWire and ffmpeg plugins.
+PipeWire and ffmpeg plugins. Face tracking also needs Python 3 with `venv`, and `curl`.
 
 **Arch / CachyOS**
 
 ```sh
-sudo pacman -S --needed rust gtk4 gstreamer gst-plugins-{base,good,bad,ugly} gst-libav gst-plugin-gtk4 gst-plugin-pipewire
+sudo pacman -S --needed rust gtk4 gstreamer gst-plugins-{base,good,bad,ugly} gst-libav gst-plugin-gtk4 gst-plugin-pipewire python curl
 ```
 
 **Ubuntu / Debian**
 
 ```sh
-sudo apt install build-essential pkg-config libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+sudo apt install build-essential pkg-config curl python3-venv libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
   gstreamer1.0-{tools,plugins-base,plugins-good,plugins-bad,plugins-ugly,libav,gl,pipewire,pulseaudio,alsa}
 ```
 
@@ -77,19 +81,22 @@ On Ubuntu 24.04:
 ```sh
 sudo dnf install gcc pkgconf-pkg-config gtk4-devel gstreamer1-devel gstreamer1-plugins-base-devel \
   gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugins-bad-free-extras \
-  gstreamer1-plugins-ugly-free gstreamer1-plugin-libav gstreamer1-plugin-gtk4 pipewire-gstreamer rust cargo
+  gstreamer1-plugins-ugly-free gstreamer1-plugin-libav gstreamer1-plugin-gtk4 pipewire-gstreamer rust cargo python3 curl
 ```
 
-### Face tracking (optional)
+### Face tracking
 
-Face effects need Python 3 with `venv`, `curl` and an internet connection once:
+`sh install.sh` sets this up for you: it installs MediaPipe in a private Python environment in
+`~/.local/share/photobooth` and downloads Google's face model. Running the script again skips
+this step if it already works, and repairs it if it does not (for example after a Python upgrade).
+
+If you installed another way (2, 3 or 4), run it once yourself:
 
 ```sh
 sh setup-face-tracking.sh
 ```
 
-This installs MediaPipe in `~/.local/share/photobooth` and downloads the face model.
-The rest of the app works without it. On Debian and Ubuntu, install `python3-venv` first.
+The rest of the app works without face tracking.
 
 ## Features
 

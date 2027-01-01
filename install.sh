@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds and installs Photobooth for Linux for the current user (no sudo needed).
-#   ./install.sh               build from this folder and install
+#   ./install.sh               build from this folder, install, and set up face tracking
 #   ./install.sh --uninstall   remove the app (your photos and face data are kept)
 set -eu
 APPID=io.github.promaster420.Photobooth
@@ -63,7 +63,29 @@ case ":${PATH:-}:" in
     *":$HOME/.local/bin:"*) ;;
     *) echo "Note: add $HOME/.local/bin to your PATH to run \"photobooth\" in a terminal." ;;
 esac
-if [ ! -x "$DATA/photobooth/venv/bin/python" ] || [ ! -f "$DATA/photobooth/face_landmarker.task" ]; then
-    echo "Face effects need one more step: sh \"$ROOT/setup-face-tracking.sh\""
+# Face tracking: run the setup now, unless a working one is already there.
+FACE=$DATA/photobooth
+model_ok() {
+    echo "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff  $FACE/face_landmarker.task" |
+        sha256sum -c >/dev/null 2>&1
+}
+face_ready() { "$FACE/venv/bin/python" -I -c 'import mediapipe' >/dev/null 2>&1 && model_ok; }
+face_failed=
+if face_ready; then
+    echo "Face tracking is already set up."
+else
+    echo "Setting up face tracking (downloads MediaPipe and the face model)..."
+    # pip will not repair a damaged environment, so start over if this one cannot load MediaPipe.
+    "$FACE/venv/bin/python" -I -c 'import mediapipe' >/dev/null 2>&1 || rm -rf "$FACE/venv"
+    if ! sh "$ROOT/setup-face-tracking.sh" || ! face_ready; then
+        face_failed=1
+        model_ok || rm -f "$FACE/face_landmarker.task" # never leave a half-downloaded model
+    fi
 fi
+
 echo "Installed. Open \"Photobooth for Linux\" from your apps, or run: $BIN"
+if [ -n "$face_failed" ]; then
+    echo "Face tracking could not be set up, so face effects are not available yet." >&2
+    echo "Check your internet connection and that Python 3 (with venv) and curl are installed," >&2
+    echo "then run this script again." >&2
+fi
