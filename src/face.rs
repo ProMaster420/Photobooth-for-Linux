@@ -22,7 +22,7 @@ pub fn parse(line: &str) -> Option<Face> {
     (people.len() == *count as usize * 14).then(|| people.chunks_exact(14).filter_map(|p| p.try_into().ok()).collect())
 }
 fn spawn(gpu: bool, height: i32) -> std::io::Result<Child> {
-    Command::new(data().join("venv/bin/python")).args(["-c", include_str!("../tracker.py")])
+    Command::new(data().join("venv/bin/python")).args(["-I", "-c", include_str!("../tracker.py")]) // -I: ignore the launch folder
         .arg(data().join("face_landmarker.task")).arg(if gpu { "gpu" } else { "cpu" }).arg(height.to_string()).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()
 }
 
@@ -34,10 +34,12 @@ pub static STATS: std::sync::Mutex<Stats> = std::sync::Mutex::new(Stats { fps: 0
 /// Cleared if the GPU delegate ever takes the tracker down.
 pub static TRY_GPU: AtomicBool = AtomicBool::new(true);
 pub static ENABLED: AtomicBool = AtomicBool::new(true);
+/// Set when the tracker cannot be kept running; the interface then withdraws the face effects.
+pub static FAILED: AtomicBool = AtomicBool::new(false);
 
 /// Tracks only while `wanted` is set, so other effects cost no extra CPU.
 pub fn start(sink: gst::Element, wanted: Arc<AtomicBool>, on_face: impl Fn(Face) + Send + 'static) -> Option<Tracker> {
-    if cfg!(test) || !available() { return None; } // tests place their own faces
+    if cfg!(test) || !available() || FAILED.load(Ordering::Relaxed) { return None; } // tests place their own faces
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = stop.clone();
     std::thread::spawn(move || {
@@ -57,8 +59,8 @@ pub fn start(sink: gst::Element, wanted: Arc<AtomicBool>, on_face: impl Fn(Face)
             if child.is_none() {
                 used_gpu = TRY_GPU.load(Ordering::Relaxed);
                 let height = sample.as_ref().and_then(|s| s.caps()?.structure(0)?.get::<i32>("height").ok()).unwrap_or(240);
-                let Ok(mut c) = spawn(used_gpu, height) else { break };
-                let Some(out) = c.stdout.take() else { break };
+                let Ok(mut c) = spawn(used_gpu, height) else { FAILED.store(true, Ordering::Relaxed); break };
+                let Some(out) = c.stdout.take() else { FAILED.store(true, Ordering::Relaxed); break };
                 child = Some((c, BufReader::new(out)));
             }
             let Some((c, out)) = child.as_mut() else { break };
@@ -73,7 +75,8 @@ pub fn start(sink: gst::Element, wanted: Arc<AtomicBool>, on_face: impl Fn(Face)
                 if used_gpu { TRY_GPU.store(false, Ordering::Relaxed); }
                 failures += 1;
                 if failures < 3 { continue; }
-                eprintln!("Face tracker keeps stopping; run setup-face-tracking.sh again.");
+                eprintln!("Face tracker keeps stopping; run install.sh or setup-face-tracking.sh again.");
+                FAILED.store(true, Ordering::Relaxed);
                 if let Ok(mut s) = STATS.lock() { s.error = true; s.device = "stopped"; }
                 on_face(Face::default());
                 break;

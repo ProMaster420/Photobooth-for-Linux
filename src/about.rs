@@ -31,7 +31,7 @@ fn show(parent: &gtk::ApplicationWindow) {
     body.append(&logo);
     body.append(&text("Photobooth for Linux", "about-name"));
     let facts = gtk::Grid::builder().row_spacing(4).column_spacing(10).halign(gtk::Align::Center).margin_top(6).build();
-    let version = format!("beta {}", env!("CARGO_PKG_VERSION"));
+    let version = format!("release v{}", env!("CARGO_PKG_VERSION"));
     for (row, (key, value)) in [("Developer", "ProMaster420/jynxt"), ("Year", "2026"), ("Version", version.as_str())].into_iter().enumerate() {
         let (k, v) = (text(key, "about-key"), text(value, "about-value"));
         k.set_xalign(1.0);

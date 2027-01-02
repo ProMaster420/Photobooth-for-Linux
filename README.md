@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/logo.png" width="180" alt="Photobooth for Linux logo"></p>
 <h1 align="center">Photobooth for Linux</h1>
-<p align="center">Photos, 4-up strips and videos with live effects and face tracking.<br><b>Beta 0.2.0</b> · by ProMaster420/jynxt</p>
+<p align="center">Photos, 4-up strips and videos with live effects and face tracking.<br><b>Release v1.0.0</b> · by ProMaster420/jynxt</p>
 
 ## Install
 
@@ -86,7 +86,7 @@ sudo dnf install gcc pkgconf-pkg-config gtk4-devel gstreamer1-devel gstreamer1-p
 
 ### Face tracking
 
-`sh install.sh` sets this up for you: it installs MediaPipe in a private Python environment in
+`sh install.sh` sets this up for you: it installs MediaPipe 1.5.0 in a private Python environment in
 `~/.local/share/photobooth` and downloads Google's face model. Running the script again skips
 this step if it already works, and repairs it if it does not (for example after a Python upgrade).
 
@@ -106,7 +106,7 @@ The rest of the app works without face tracking.
 - Camera, aspect ratio, resolution, frame rate and video format settings; light and dark looks
 - Saves to `~/Pictures/Photo Booth/`
 
-## Beta notes
+## Problems
 
 Please [report problems](https://github.com/ProMaster420/photobooth-for-linux/issues) with your distro,
 GPU and webcam. **Camera → Face tracking debug** shows frame rates and the graphics renderer.

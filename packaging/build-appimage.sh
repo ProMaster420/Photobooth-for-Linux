@@ -14,15 +14,29 @@ SYS=/usr/lib/x86_64-linux-gnu
 PY_TAG=20261215 PY_VERSION=3.12.16 SINK_VERSION=0.13.7
 MODEL_SHA=64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
 
-fetch() { [ -s "$TOOLS/$1" ] || curl -fL --retry 3 -o "$TOOLS/$1" "$2"; }
+# Every download is a fixed version with a known checksum. It is saved under a temporary name
+# first, so an interrupted download is fetched again instead of being used.
+fetch() { # name url sha256
+    echo "$3  $TOOLS/$1" | sha256sum -c --status 2>/dev/null && return
+    curl -fL --retry 3 -o "$TOOLS/$1.part" "$2"
+    echo "$3  $TOOLS/$1.part" | sha256sum -c --quiet
+    mv "$TOOLS/$1.part" "$TOOLS/$1"
+}
 mkdir -p "$TOOLS" dist
-fetch python.tar.gz "https://github.com/astral-sh/python-build-standalone/releases/download/$PY_TAG/cpython-$PY_VERSION+$PY_TAG-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
-fetch linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-fetch linuxdeploy-plugin-gtk.sh https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh
-fetch appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-fetch face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
-fetch gtk4sink.crate "https://static.crates.io/crates/gst-plugin-gtk4/gst-plugin-gtk4-$SINK_VERSION.crate"
-echo "$MODEL_SHA  $TOOLS/face_landmarker.task" | sha256sum -c
+fetch python.tar.gz "https://github.com/astral-sh/python-build-standalone/releases/download/$PY_TAG/cpython-$PY_VERSION+$PY_TAG-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz" \
+    482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad
+fetch linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage \
+    c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
+fetch linuxdeploy-plugin-gtk.sh https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/87d45fbe85bfcb31d885c4c66baba34b26443997/linuxdeploy-plugin-gtk.sh \
+    2e5ca25dd35816e963f37f4e98479c928eea841dc75aed1314cb6cccee136207
+fetch appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
+    ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+fetch runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
+    2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+fetch face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task \
+    "$MODEL_SHA"
+fetch gtk4sink.crate "https://static.crates.io/crates/gst-plugin-gtk4/gst-plugin-gtk4-$SINK_VERSION.crate" \
+    a4cb890d0df1814d2f61ad7d5a4db8ec4fed0e2ac287af26d3c342be1dfae75b
 chmod +x "$TOOLS/linuxdeploy" "$TOOLS/appimagetool" "$TOOLS/linuxdeploy-plugin-gtk.sh"
 
 "$CARGO" build --release --locked
@@ -98,6 +112,6 @@ grep -q photobooth.sh "$APPDIR/AppRun" || sed -i '/^exec /i source "$this_dir"/a
 
 # appimagetool packs the folder as it is; running linuxdeploy again would re-add excluded libraries.
 rm -f "$APPDIR"/usr/lib/libva*.so* "$APPDIR"/usr/lib/libpulse*.so* "$APPDIR"/usr/lib/libwayland*.so*
-ARCH=x86_64 "$TOOLS/appimagetool" "$APPDIR" "dist/Photobooth_for_Linux-$VERSION-x86_64.AppImage"
+ARCH=x86_64 "$TOOLS/appimagetool" --runtime-file "$TOOLS/runtime-x86_64" "$APPDIR" "dist/Photobooth_for_Linux-$VERSION-x86_64.AppImage"
 (cd dist && sha256sum ./*.AppImage > SHA256SUMS)
 ls -lh dist

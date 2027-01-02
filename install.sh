@@ -9,9 +9,14 @@ DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 BIN=$HOME/.local/bin/photobooth
 ENTRY=$DATA/applications/$APPID.desktop
 ICON=$DATA/icons/hicolor/512x512/apps/$APPID.png
+SINK=$DATA/gstreamer-1.0/plugins/libgstgtk4.so
+SINK_MARK=$DATA/photobooth/installed-gtk4-sink.sha256
 
 if [ "${1:-}" = --uninstall ]; then
-    rm -f "$BIN" "$ENTRY" "$ICON" "$DATA/gstreamer-1.0/plugins/libgstgtk4.so"
+    rm -f "$BIN" "$ENTRY" "$ICON"
+    # The video plugin goes only if this script put it there and nothing has replaced it since.
+    if [ -f "$SINK_MARK" ] && sha256sum -c "$SINK_MARK" >/dev/null 2>&1; then rm -f "$SINK"; fi
+    rm -f "$SINK_MARK"
     echo "Photobooth for Linux removed. Your pictures and face tracking data were kept."
     exit 0
 fi
@@ -33,14 +38,21 @@ if ! { command -v gst-inspect-1.0 >/dev/null 2>&1 && gst-inspect-1.0 gtk4paintab
     sink_src=$ROOT/build/sink
     sink_target=$ROOT/build/sink/target
     mkdir -p "$ROOT/build/tools"
-    [ -s "$sink_crate" ] || curl -fL --retry 3 -o "$sink_crate" \
+    sink_sum="a4cb890d0df1814d2f61ad7d5a4db8ec4fed0e2ac287af26d3c342be1dfae75b  $sink_crate"
+    # Fetched again unless the checksum matches, so a broken download does not stick.
+    echo "$sink_sum" | sha256sum -c >/dev/null 2>&1 || curl -fL --retry 3 -o "$sink_crate" \
         https://static.crates.io/crates/gst-plugin-gtk4/gst-plugin-gtk4-0.13.7.crate
-    echo "a4cb890d0df1814d2f61ad7d5a4db8ec4fed0e2ac287af26d3c342be1dfae75b  $sink_crate" | sha256sum -c >/dev/null
+    echo "$sink_sum" | sha256sum -c >/dev/null
     rm -rf "$sink_src" && mkdir -p "$sink_src"
     tar -xzf "$sink_crate" -C "$sink_src" --strip-components=1
     (cd "$sink_src" && CARGO_TARGET_DIR="$sink_target" cargo build --release --quiet)
     mkdir -p "$DATA/gstreamer-1.0/plugins"
-    install -m 644 "$sink_target/release/libgstgtk4.so" "$DATA/gstreamer-1.0/plugins/libgstgtk4.so"
+    install -m 644 "$sink_target/release/libgstgtk4.so" "$SINK"
+fi
+# Remember a plugin built from this folder (now or by an earlier version), for --uninstall.
+if cmp -s "$SINK" "$ROOT/build/sink/target/release/libgstgtk4.so"; then
+    mkdir -p "$DATA/photobooth"
+    sha256sum "$SINK" > "$SINK_MARK"
 fi
 
 mkdir -p "$(dirname "$BIN")" "$(dirname "$ENTRY")" "$(dirname "$ICON")"
@@ -69,23 +81,30 @@ model_ok() {
     echo "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff  $FACE/face_landmarker.task" |
         sha256sum -c >/dev/null 2>&1
 }
-face_ready() { "$FACE/venv/bin/python" -I -c 'import mediapipe' >/dev/null 2>&1 && model_ok; }
+face_error() { "$FACE/venv/bin/python" -I -c 'import mediapipe' 2>&1; }
+face_ready() { face_error >/dev/null && model_ok; }
 face_failed=
 if face_ready; then
     echo "Face tracking is already set up."
 else
-    echo "Setting up face tracking (downloads MediaPipe and the face model)..."
-    # pip will not repair a damaged environment, so start over if this one cannot load MediaPipe.
-    "$FACE/venv/bin/python" -I -c 'import mediapipe' >/dev/null 2>&1 || rm -rf "$FACE/venv"
-    if ! sh "$ROOT/setup-face-tracking.sh" || ! face_ready; then
-        face_failed=1
-        model_ok || rm -f "$FACE/face_landmarker.task" # never leave a half-downloaded model
-    fi
+    case $(face_error || true) in
+        *"cannot open shared object file"*)
+            face_failed=1 ;; # a system library is missing; downloading it all again would not help
+        *)
+            echo "Setting up face tracking (downloads MediaPipe and the face model)..."
+            if ! sh "$ROOT/setup-face-tracking.sh" || ! face_ready; then face_failed=1; fi ;;
+    esac
 fi
 
 echo "Installed. Open \"Photobooth for Linux\" from your apps, or run: $BIN"
 if [ -n "$face_failed" ]; then
     echo "Face tracking could not be set up, so face effects are not available yet." >&2
-    echo "Check your internet connection and that Python 3 (with venv) and curl are installed," >&2
-    echo "then run this script again." >&2
+    case $(face_error || true) in
+        *"cannot open shared object file"*)
+            echo "A system library is missing: $(face_error | tail -n 1)" >&2
+            echo "Install it, then run this script again." >&2 ;;
+        *)
+            echo "Check your internet connection and that Python 3 (with venv) and curl are installed," >&2
+            echo "then run this script again." >&2 ;;
+    esac
 fi

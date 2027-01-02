@@ -4,6 +4,7 @@ use gtk::{glib, prelude::*};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
 pub struct Widgets {
+    pub shutter: gtk::Button,
     pub preview: gtk::Picture, pub thumbs: Vec<(&'static str, gtk::Picture)>, pub message: gtk::Label,
     pub cams: gtk::DropDown, pub res: gtk::DropDown, pub fps: gtk::DropDown,
     pub mirror: gtk::CheckButton, pub rescan: gtk::Button, pub effects: gtk::ToggleButton,
@@ -49,10 +50,13 @@ impl Session {
         self.w.effects.is_active().then(|| self.w.pages.visible_child_name().and_then(|n| n.parse().ok()).unwrap_or(0))
     }
     fn show(&self, text: &str) {
+        self.w.message.remove_css_class("notice");
         self.w.message.set_text(text);
         self.w.message.set_visible(!text.is_empty());
     }
+    /// Without a working camera there is nothing to capture.
     fn blank(&self) {
+        self.w.shutter.set_sensitive(false);
         self.w.preview.set_paintable(None::<&gtk::gdk::Paintable>);
         for (_, p) in &self.w.thumbs { p.set_paintable(None::<&gtk::gdk::Paintable>); }
     }
@@ -72,6 +76,7 @@ impl Session {
         match result {
             Ok(streams) => {
                 self.show("");
+                self.w.shutter.set_sensitive(true);
                 self.w.preview.set_paintable(Some(&streams.main));
                 for (name, pic) in &self.w.thumbs {
                     let own = streams.effects.iter().find(|e| e.0 == *name);
@@ -89,6 +94,42 @@ impl Session {
                 self.show(&e.to_string());
             }
         }
+    }
+    /// Stops offering face effects once the tracker has given up, and says so.
+    fn face_tracking_failed(self: &Rc<Self>) {
+        let first = crate::effects::FIRST_FACE;
+        for (name, tile) in &self.w.tiles {
+            let Some(id) = crate::effects::id(name) else { continue };
+            if id >= first {
+                tile.add_css_class("pending");
+                tile.set_tooltip_text(Some("Face tracking stopped working"));
+                tile.set_sensitive(false);
+                tile.remove_css_class("selected");
+            }
+        }
+        {
+            let mut s = self.s.borrow_mut();
+            if s.camera.effect >= first {
+                s.camera.effect = 0;
+                s.camera.apply();
+                for (_, tile) in self.w.tiles.iter().filter(|t| t.0 == "Normal") { tile.add_css_class("selected"); }
+            }
+        }
+        let text = "Face tracking stopped working. Run install.sh again, then restart the app.";
+        self.show(text);
+        self.w.message.add_css_class("notice"); // readable over the live picture
+        self.w.message.set_halign(gtk::Align::Center); // only as big as its text
+        self.w.message.set_valign(gtk::Align::Center);
+        let weak = Rc::downgrade(self);
+        let mut seen = 0;
+        glib::timeout_add_local(Duration::from_secs(1), move || {
+            let Some(me) = weak.upgrade() else { return glib::ControlFlow::Break };
+            if me.w.message.text() != text { return glib::ControlFlow::Break; } // something else to say now
+            if !me.w.effects.is_active() { seen += 1; } // the effects grid hides the message
+            if seen < 8 { return glib::ControlFlow::Continue; }
+            me.show("");
+            glib::ControlFlow::Break
+        });
     }
     fn rescan(self: &Rc<Self>) {
         let (names, pick, active) = {
@@ -184,7 +225,7 @@ pub fn attach(win: &gtk::ApplicationWindow, w: Widgets) -> Box<dyn Fn() -> Optio
         }
         if id >= crate::effects::FIRST_FACE && !crate::face::available() {
             tile.add_css_class("pending");
-            tile.set_tooltip_text(Some("Run setup-face-tracking.sh, then restart"));
+            tile.set_tooltip_text(Some("Set up face tracking (see README), then restart"));
             tile.set_sensitive(false);
         }
         let m = me.clone();
@@ -196,6 +237,12 @@ pub fn attach(win: &gtk::ApplicationWindow, w: Widgets) -> Box<dyn Fn() -> Optio
             s.camera.apply();
         });
     }
+    let m = me.clone();
+    glib::timeout_add_local(Duration::from_millis(500), move || {
+        if !crate::face::FAILED.load(std::sync::atomic::Ordering::Relaxed) { return glib::ControlFlow::Continue; }
+        m.face_tracking_failed();
+        glib::ControlFlow::Break
+    });
     let m = me.clone();
     me.w.rescan.connect_clicked(move |_| { m.s.borrow_mut().active = None; m.rescan(); });
     // Drag on the preview to move a distortion.

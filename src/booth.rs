@@ -11,7 +11,7 @@ pub struct Widgets {
     pub tools: gtk::CenterBox, pub center: gtk::Stack, pub format: gtk::DropDown, pub codec: gtk::DropDown, pub camera_menu: gtk::MenuButton,
 }
 #[derive(Clone, Copy, PartialEq)]
-enum Ui { Live, Busy, Burst, Recording, Review }
+enum Ui { Live, Busy, Burst, Recording, Saving, Review }
 struct Item { path: PathBuf, root: gtk::Overlay, container: gtk::Revealer, remove: gtk::Button }
 struct Booth {
     w: Widgets, left: gtk::Stack, right: gtk::Stack, thumbs: gtk::Box, scroll: gtk::ScrolledWindow,
@@ -20,6 +20,8 @@ struct Booth {
     controls: gtk::Box, play: gtk::Button, seek: gtk::Scale, volume: gtk::Scale, now: gtk::Label, total: gtk::Label,
     ui: Cell<Ui>, items: RefCell<Vec<Item>>, viewing: RefCell<Option<PathBuf>>,
     player: RefCell<Option<gst::Element>>, recorder: RefCell<Option<Recorder>>,
+    /// A recorder is starting or saving on another thread; `closing` asks to close once it is done.
+    working: Cell<bool>, closing: Cell<bool>,
 }
 
 /// Recording settings for the Camera menu, remembered between runs.
@@ -63,6 +65,14 @@ pub fn record_menu(menu: &gtk::Box) -> (gtk::DropDown, gtk::DropDown) {
 const BADGE_HOLD: Duration = Duration::from_millis(600);
 
 async fn wait(ms: u64) { glib::timeout_future(Duration::from_millis(ms)).await }
+fn small(file: &Path) -> Option<gtk::gdk_pixbuf::Pixbuf> { gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(file, 176, 132, true).ok() }
+/// Decodes on another thread, so a large library does not hold up the interface.
+async fn small_in_background(file: PathBuf) -> Option<gdk::Texture> {
+    let (pixels, alpha, w, h, stride) = gio::spawn_blocking(move || small(&file)
+        .map(|p| (p.read_pixel_bytes(), p.has_alpha(), p.width(), p.height(), p.rowstride()))).await.ok()??;
+    let format = if alpha { gdk::MemoryFormat::R8g8b8a8 } else { gdk::MemoryFormat::R8g8b8 };
+    Some(gdk::MemoryTexture::new(w, h, format, &pixels, stride as usize).upcast())
+}
 fn is_video(p: &Path) -> bool { p.extension().is_some_and(|e| media::FORMATS.iter().any(|f| e == *f)) }
 fn clock(seconds: u64) -> String { format!("{:02}:{:02}", seconds / 60, seconds % 60) }
 fn button(class: &str, child: &impl IsA<gtk::Widget>) -> gtk::Button {
@@ -76,11 +86,12 @@ impl Booth {
             Ui::Live => ("modes", "shutter", "effects"),
             Ui::Busy => ("none", "count", "none"),
             Ui::Burst => ("cancel", "count", "none"),
-            Ui::Recording => ("timer", "stop", "none"),
+            Ui::Recording | Ui::Saving => ("timer", "stop", "none"),
             Ui::Review => ("none", "live", "share"),
         };
         self.left.set_visible_child_name(left);
         self.w.center.set_visible_child_name(center);
+        self.w.center.set_sensitive(ui != Ui::Saving);
         self.right.set_visible_child_name(right);
         if matches!(ui, Ui::Busy | Ui::Burst) { self.w.tools.add_css_class("counting") } else { self.w.tools.remove_css_class("counting") }
         // Changing camera settings would restart the stream in the middle of a capture.
@@ -227,7 +238,7 @@ impl Booth {
                     }
                     Ok::<_, crate::camera::Error>(path)
                 })();
-                match saved { Ok(path) => self.add(&path, true), Err(error) => self.say(&error.to_string()) }
+                match saved { Ok(path) => { self.add(&path, true); } Err(error) => self.say(&error.to_string()) }
             }
             Ok(None) => {} // Cancelled: discard every frame captured so far.
             Err(error) => self.say(&error.to_string()),
@@ -235,20 +246,33 @@ impl Booth {
     }
     async fn record(self: Rc<Self>) {
         self.say("");
+        self.cancel_capture.set(false);
         self.countdown(ui::VIDEO_DIM).await;
+        if self.cancel_capture.get() { return; } // the window was closed
         let format = media::FORMATS[self.w.format.selected() as usize];
         let codec = media::codecs().get(self.w.codec.selected() as usize).copied().unwrap_or("h264");
-        let started = (self.w.grab)().ok_or_else(|| "No camera frame to record".into()).and_then(|first| {
+        let audio = crate::settings::get("audio").as_deref() != Some("off");
+        let prepared = (self.w.grab)().ok_or_else(|| "No camera frame to record".into()).and_then(|first| {
             let path = media::name("Movie", format)?;
             let thumb = media::thumb(&path);
             media::save(&first, &thumb)?;
-            Recorder::start(path, format, codec, crate::settings::get("audio").as_deref() != Some("off"))
-                .inspect_err(|_| { let _ = std::fs::remove_file(&thumb); })
+            Ok::<_, crate::camera::Error>((path, thumb))
         });
+        // Trying the microphone and encoders can take seconds.
+        self.working.set(true);
+        let started = match prepared {
+            Err(e) => Err(e.to_string()),
+            Ok((path, thumb)) => gio::spawn_blocking(move || Recorder::start(path, format, codec, audio).map_err(|e| {
+                let _ = std::fs::remove_file(&thumb);
+                e.to_string()
+            })).await.unwrap_or_else(|_| Err("Could not start recording".into())),
+        };
+        self.working.set(false);
         match started {
             Ok(r) => {
                 *self.recorder.borrow_mut() = Some(r);
                 self.set(Ui::Recording);
+                if self.closing.get() { return self.stop(); }
                 let begin = std::time::Instant::now();
                 while self.recorder.borrow().is_some() {
                     let failed = self.recorder.borrow().as_ref().and_then(Recorder::error);
@@ -258,7 +282,11 @@ impl Booth {
                     wait(200).await;
                 }
             }
-            Err(e) => { self.set(Ui::Live); self.say(&e.to_string()); }
+            Err(e) => {
+                self.set(Ui::Live);
+                self.say(&e);
+                if self.closing.get() { self.w.win.close(); }
+            }
         }
     }
     fn recording_failed(&self, why: &str) {
@@ -270,12 +298,23 @@ impl Booth {
     fn stop(self: &Rc<Self>) {
         let Some(r) = self.recorder.take() else { return };
         let seconds = self.timer.text().split(':').filter_map(|x| x.parse::<u64>().ok()).fold(0, |a, x| a * 60 + x);
-        let stopped = r.stop();
-        self.set(Ui::Live);
-        match stopped {
-            Ok(p) => { let _ = std::fs::write(media::thumb(&p).with_extension("txt"), seconds.to_string()); self.add(&p, true) }
-            Err(e) => self.say(&e.to_string()),
-        }
+        self.working.set(true);
+        self.set(Ui::Saving);
+        let me = self.clone();
+        glib::spawn_future_local(async move {
+            let stopped = gio::spawn_blocking(move || r.stop().map_err(|e| e.to_string())).await
+                .unwrap_or_else(|_| Err("Could not finish writing the file".into()));
+            me.working.set(false);
+            me.set(Ui::Live);
+            match stopped {
+                Ok(p) => {
+                    let _ = std::fs::write(media::thumb(&p).with_extension("txt"), seconds.to_string());
+                    me.add(&p, true);
+                }
+                Err(e) => me.say(&e),
+            }
+            if me.closing.get() { me.w.win.close(); }
+        });
     }
 
     fn close_media(&self) {
@@ -338,13 +377,13 @@ impl Booth {
     }
     fn toggle_play_off(&self) { if let Some(p) = self.player.borrow().as_ref() { let _ = p.set_state(gst::State::Paused); } }
 
-    fn add(self: &Rc<Self>, path: &Path, animate: bool) {
+    /// Adds a thumbnail to the strip. A new capture (`animate`) shows its picture at once;
+    /// for saved files the returned widget is filled in later.
+    fn add(self: &Rc<Self>, path: &Path, animate: bool) -> gtk::Picture {
         let shown = if is_video(path) { media::thumb(path) } else { path.into() };
         let pic = gtk::Picture::new();
         pic.set_content_fit(gtk::ContentFit::Cover);
-        if let Ok(p) = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(&shown, 176, 132, true) {
-            pic.set_paintable(Some(&gdk::Texture::for_pixbuf(&p)));
-        }
+        if let Some(p) = animate.then(|| small(&shown)).flatten() { pic.set_paintable(Some(&gdk::Texture::for_pixbuf(&p))); }
         pic.set_size_request(84, 60);
         let open = button("shot", &pic);
         let root = gtk::Overlay::builder().child(&open).css_classes(["item"]).build();
@@ -353,7 +392,7 @@ impl Booth {
             root.add_overlay(&gtk::Label::builder().label(format!("■◀  {}", clock(secs))).css_classes(["length"])
                 .valign(gtk::Align::End).halign(gtk::Align::Fill).can_target(false).build());
         }
-        let remove = gtk::Button::builder().child(&ui::picture(ui::CLOSE)).css_classes(["remove"]).visible(false)
+        let remove = gtk::Button::builder().child(&ui::glyph(ui::CLOSE)).css_classes(["remove"]).visible(false)
             .tooltip_text("Delete").halign(gtk::Align::Start).valign(gtk::Align::Start).build();
         root.add_overlay(&remove);
         // The delete badge appears under the pointer, and stays on the item being viewed.
@@ -388,6 +427,7 @@ impl Booth {
         }
         let adj = self.scroll.hadjustment();
         glib::idle_add_local_once(move || adj.set_value(adj.upper()));
+        pic
     }
     fn delete(&self, path: &Path) {
         // Deleting some other thumbnail leaves the review on screen.
@@ -481,14 +521,20 @@ pub fn attach(w: Widgets) {
         w.stage.add_overlay(child);
     }
     let me = Rc::new(Booth { w, left, right, thumbs, scroll, note, timer, digits, flash, picture, cancel_capture: Cell::new(false), badge, controls, play, seek, volume, now, total,
-        ui: Cell::new(Ui::Live), items: Default::default(), viewing: Default::default(), player: Default::default(), recorder: Default::default() });
+        ui: Cell::new(Ui::Live), items: Default::default(), viewing: Default::default(), player: Default::default(), recorder: Default::default(), working: Cell::new(false), closing: Cell::new(false) });
 
     let mut saved: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(media::folder()).into_iter().flatten().flatten()
         .filter(|e| is_video(&e.path()) || e.path().extension().is_some_and(|x| x == "jpg"))
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
     saved.sort();
     media::adopt_old_thumbs(&saved.iter().map(|(_, p)| p.clone()).filter(|p| is_video(p)).collect::<Vec<_>>());
-    for (_, p) in &saved { me.add(p, false); }
+    let pending: Vec<_> = saved.iter()
+        .map(|(_, p)| (me.add(p, false), if is_video(p) { media::thumb(p) } else { p.clone() })).collect();
+    glib::spawn_future_local(async move {
+        for (picture, file) in pending.into_iter().rev() { // newest first: those are on screen
+            if let Some(texture) = small_in_background(file).await { picture.set_paintable(Some(&texture)); }
+        }
+    });
     me.set(Ui::Live);
 
     let m = me.clone();
@@ -530,7 +576,12 @@ pub fn attach(w: Widgets) {
     let m = me.clone();
     me.w.win.connect_close_request(move |_| {
         m.cancel_capture.set(true);
-        m.stop();
+        // A video being started or saved keeps the window open until its file is complete.
+        if m.working.get() || m.recorder.borrow().is_some() {
+            m.closing.set(true);
+            m.stop();
+            return glib::Propagation::Stop;
+        }
         m.close_media();
         glib::Propagation::Proceed
     });

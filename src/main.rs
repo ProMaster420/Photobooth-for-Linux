@@ -233,7 +233,7 @@ fn build(app: &gtk::Application) {
             thumbs.push((*name, pic));
             if effects::id(name).is_none() {
                 tile.add_css_class("pending");
-                tile.set_tooltip_text(Some("Run setup-face-tracking.sh to enable"));
+                tile.set_tooltip_text(Some("Set up face tracking to enable (see README)"));
             }
             animation_tiles.push((name.to_string(), p, tile.clone()));
             tiles.push((name, tile));
@@ -420,7 +420,7 @@ fn build(app: &gtk::Application) {
     }
 
     let stage_fx = fx.clone();
-    let grab = session::attach(&win, session::Widgets { preview, thumbs, message, cams, res, fps, mirror, rescan, effects: fx, tiles: tiles.clone(), pages, amount, aspect: shape });
+    let grab = session::attach(&win, session::Widgets { shutter: shutter.clone(), preview, thumbs, message, cams, res, fps, mirror, rescan, effects: fx, tiles: tiles.clone(), pages, amount, aspect: shape });
     booth::attach(booth::Widgets { win: win.clone(), stage, strip, shutter, modes, effects: stage_fx, mode, grab, tools, center, format, codec, camera_menu });
     win.set_child(Some(&root));
     win.present();
@@ -439,6 +439,10 @@ fn main() -> glib::ExitCode {
         gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_USER + 1);
         if let Some(s) = gtk::Settings::default() { s.set_gtk_application_prefer_dark_theme(true); }
     });
-    app.connect_activate(build);
+    // Launching the app again brings its window forward instead of opening a second one.
+    app.connect_activate(|app| match app.active_window().or_else(|| app.windows().into_iter().next()) {
+        Some(window) => window.present(),
+        None => build(app),
+    });
     app.run()
 }
